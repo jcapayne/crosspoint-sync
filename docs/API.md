@@ -692,6 +692,7 @@ the Stats page shows, from every source: syncs, chosen start and finish dates, a
   `anchor_day - N` was a reading day. The bitmap covers the last `days` days (default 365, at most 3650), so
   the response stays a few hundred bytes.
 - All the counts cover the whole history, whatever `days` is: `reading_days`, the streaks, the finished counts and the pages.
+  CrossPaper editions are omitted from finished counts unless the account opts in below.
   The time fields come from device stats: `seconds`, `sessions`, `today_seconds`, and `week_seconds` for the
   last 7 days including today. With `week_start=0` (Sunday) or `week_start=1` (Monday), `week_seconds` covers the
   calendar week so far instead, in every group too. Any other value is refused.
@@ -1008,6 +1009,14 @@ auto-pause days become `paused` with `pause_reason: "auto"`; any new position un
 once: auto-paused books the new window no longer covers go back to reading, and books now past it
 are paused. Manual pauses are left alone.
 
+### CrossPaper finished counts
+
+`GET /api/v1/account/crosspaper-counts` returns `{ "include_finished": false }` by default.
+`PUT` with `{ "include_finished": true | false }` saves the account-wide choice. It changes
+finished-book counts in the overview, reading goals, sleep screen, public profile, and app.
+CrossPaper editions remain in the library and Finished shelf either way. Account exports
+preserve this preference; older archives restore it as off.
+
 ### Public profile
 
 `GET /api/v1/profile` returns `{ "slug": null }` while off. `PUT /api/v1/profile` with
@@ -1126,3 +1135,41 @@ values are KOReader XPointers; PDF values are decimal page-number strings.
 The optional firmware `si`/`pc`/`pp` layout hints are absent for KOReader
 bookmarks. Firmware must handle those missing hints and the document's location
 format; server storage alone does not implement firmware navigation.
+
+## Reader settings snapshot
+
+The mobile app reads and edits a connected reader through the reader firmware's
+`GET /api/settings` and `POST /api/settings` while File Transfer or Calibre Wireless
+is open. These calls stay on the local network; this server never contacts the
+reader. Older reader firmware without the settings API cannot show settings in
+the app.
+
+`GET /api/v1/account/reader-settings` returns `{ "snapshot": null }` until the
+signed-in account has saved one. `PUT` accepts a versioned snapshot and replaces
+that account's previous snapshot:
+
+```json
+{
+  "snapshot": { "version": 1, "settings": [
+    { "key": "fontSize", "type": "enum", "value": 1, "option": "14 pt" },
+    { "key": "hyphenationEnabled", "type": "toggle", "value": 1 }
+  ] },
+  "source_device": "X4", "firmware_family": "crosspoint", "firmware_version": "2.0"
+}
+```
+
+The response also has `saved_at` (Unix seconds). Both routes require normal
+account authentication and use `Cache-Control: no-store`. Only an explicit
+allowlist of portable display/reading settings is accepted. Credentials,
+network URLs, hardware controls, fonts, dictionaries, and arbitrary firmware
+keys are rejected. The app matches enum values by option label, checks the
+target's available keys and numeric ranges, previews skips, and applies only
+after confirmation. Reader firmware POST is not guaranteed atomic; the app
+reads settings back to report the result. The snapshot is included in account
+export/import and deleted with account data.
+
+Current CrossPoint/CrossInk firmware documents the local settings API. A
+future firmware enhancement could mark each setting as portable, sensitive,
+or hardware-specific and provide stable enum option IDs. That would let the
+app sync more settings across models and firmware languages safely; it is not
+required for this initial feature.
